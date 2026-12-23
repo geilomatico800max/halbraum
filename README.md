@@ -5,7 +5,8 @@ Prototyp einer Website zur Spielanalyse für Amateurfußballer. Der Name ist ein
 ## Was funktioniert
 
 - Startseite, Registrierung, Anmeldung, Konto, Impressum, Datenschutz und AGB (Rechtstexte sind Entwürfe)
-- Spielvideo öffnen und den eigenen Spieler anklicken
+- Videodatei oder direkten Videolink (MP4, MOV, WebM) öffnen und den eigenen Spieler anklicken
+- Links von Veo, Hudl, YouTube und anderen Seiten beim Spiel speichern
 - Szenen selbst markieren; daraus entstehen Werte, Spielfeld, Heatmap und Spielverlauf
 - Highlight-Video abspielen und herunterladen (ohne Ton)
 - Beispielspiel mit erfundenen Daten
@@ -13,6 +14,7 @@ Prototyp einer Website zur Spielanalyse für Amateurfußballer. Der Name ist ein
 ## Was noch fehlt
 
 - **KI-Auswertung:** Anschluss in `assets/js/analyse.js`, Datenformat in `assets/js/daten.js`
+- **Videos über Plattform-Links laden:** Dafür ist ein Server nötig, denn der Browser darf fremde Seiten nicht auslesen. Vorher die Nutzungsbedingungen der Anbieter prüfen.
 - **Server und Datenbank:** Konten und Spiele liegen nur im Browser (`assets/js/speicher.js`)
 - **Sichere Anmeldung:** Im Prototyp genügt die E-Mail-Adresse, es gibt kein Passwort
 - **Rechtliches:** gelb markierte Stellen ausfüllen und prüfen lassen
