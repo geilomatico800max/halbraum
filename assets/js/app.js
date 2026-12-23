@@ -5,6 +5,27 @@ import * as speicher from "./speicher.js";
 
 const buehne = document.querySelector("#app");
 const videos = new Map(); // Spiel-ID -> Videodatei. Bleibt nur im geöffneten Tab, wird nie übertragen.
+
+// Erkennt, was hinter einem Link steckt. "direkt" kann der Browser selbst abspielen,
+// "plattform" (Veo, Hudl, YouTube ...) ist eine Webseite und braucht später den Server.
+function pruefeLink(text) {
+  let url;
+  try { url = new URL(/^[a-z]+:/i.test(text.trim()) ? text.trim() : `https://${text.trim()}`); } catch { return null; }
+  if (url.protocol !== "https:" && url.hostname !== "localhost" || !url.hostname.includes(".") && url.hostname !== "localhost") return null;
+  const von = (d) => url.hostname === d || url.hostname.endsWith(`.${d}`);
+  if (von("dropbox.com") && /\.(mp4|mov|m4v|webm)$/i.test(url.pathname)) { url.searchParams.delete("dl"); url.searchParams.set("raw", "1"); return { art: "direkt", url: url.href, name: "Dropbox" }; }
+  if (/\.(mp4|mov|m4v|webm)$/i.test(url.pathname)) return { art: "direkt", url: url.href, name: url.hostname };
+  const name = von("veo.co") || von("veo.com") ? "Veo" : von("hudl.com") ? "Hudl" : von("youtube.com") || von("youtu.be") ? "YouTube" : url.hostname.replace(/^www\./, "");
+  return { art: "plattform", url: url.href, name };
+}
+
+// Liefert das Video eines Spiels, egal ob aus einer Datei oder von einem direkten Link.
+function quelle(spiel) {
+  const datei = videos.get(spiel.id);
+  if (datei) { const url = URL.createObjectURL(datei); return { url, cors: "", frei: () => URL.revokeObjectURL(url) }; }
+  if (spiel.link?.art === "direkt") return { url: spiel.link.url, cors: spiel.link.cors ? 'crossorigin="anonymous"' : "", frei: () => {} };
+  return null;
+}
 let aufraeumen = () => {};
 
 const sicher = (s) => String(s ?? "").replace(/[&<>"']/g, (z) => `&#${z.charCodeAt(0)};`);
@@ -65,15 +86,20 @@ function kontoSeite() {
 
 /* ---------- Spiel hochladen ---------- */
 function neuesSpiel() {
-  let datei = null, auswahl = null, url = null;
+  let datei = null, link = null, auswahl = null, url = null;
   aufraeumen = () => url && URL.revokeObjectURL(url);
   buehne.innerHTML = `
-    <div class="app-kopf"><div><h1>Spiel hochladen</h1><p class="leise">Video auswählen, dich anklicken, fertig.</p></div></div>
-    <div class="feldgruppe"><label for="datei">Spielvideo <span class="leise">(MP4, MOV oder WebM)</span></label>
+    <div class="app-kopf"><div><h1>Spiel hochladen</h1><p class="leise">Link einfügen oder Datei auswählen, dich anklicken, fertig.</p></div></div>
+    <form id="link-form" novalidate style="margin:0 0 28px"><div class="feldgruppe"><label for="link">Link zum Spielvideo</label>
+      <div class="link-zeile"><input id="link" type="url" inputmode="url" placeholder="https://" autocomplete="off" aria-describedby="link-meldung"><button class="knopf">Link übernehmen</button></div>
+      <p class="meldung" id="link-meldung" role="alert"></p>
+      <p class="klein leise">Zum Beispiel von Veo, Hudl, YouTube oder Dropbox.</p></div></form>
+    <div class="feldgruppe"><label for="datei">Oder Videodatei auswählen <span class="leise">(MP4, MOV oder WebM)</span></label>
       <input type="file" id="datei" accept="video/*"><p class="meldung" id="datei-meldung" role="alert"></p>
       <p class="klein leise">Bei Veo und Hudl kannst du dein Spiel als Videodatei herunterladen, wenn dein Verein das erlaubt. Das Video bleibt auf deinem Gerät.</p></div>
     <div id="weiter" hidden>
-      <div class="block"><h2>Welcher Spieler bist du?</h2><p class="leise">Spule zu einer Stelle, an der du gut zu sehen bist, und klicke dich im Bild an.</p>
+      <p class="hinweis block" id="plattform-hinweis" role="status" hidden></p>
+      <div class="block" id="bild-auswahl"><h2>Welcher Spieler bist du?</h2><p class="leise">Spule zu einer Stelle, an der du gut zu sehen bist, und klicke dich im Bild an.</p>
         <div class="video-buehne"><video id="video" playsinline muted preload="metadata"></video><div class="marker" id="marker" hidden></div></div>
         <div class="regler"><button type="button" class="knopf zweit" id="abspielen">Abspielen</button>
           <input type="range" id="zeit" min="0" max="1000" value="0" aria-label="Stelle im Video" style="accent-color:var(--blau)"><output id="zeit-text">0:00</output></div>
@@ -88,20 +114,50 @@ function neuesSpiel() {
         </div>
         <label class="haken"><input type="checkbox" name="rechte"><span>Ich darf dieses Video verwenden, und die gefilmten Personen sind mit der Auswertung einverstanden.</span></label>
         <p class="meldung" id="angaben-meldung" role="alert"></p>
-        <div><button class="knopf">Auswertung starten</button></div>
+        <div><button class="knopf" id="absenden">Auswertung starten</button></div>
       </form></div>`;
   const video = $("#video"), marker = $("#marker"), zeit = $("#zeit");
   const setzeMarker = () => { marker.hidden = !auswahl || Math.abs(video.currentTime - auswahl.zeit) > 0.3; };
+
+  const zeigeBild = (ja) => {
+    auswahl = null; marker.hidden = true;
+    $("#auswahl-text").textContent = "Noch kein Spieler ausgewählt.";
+    $("#bild-auswahl").hidden = !ja; $("#plattform-hinweis").hidden = ja;
+    $("#absenden").textContent = ja ? "Auswertung starten" : "Spiel speichern";
+  };
+  $("#link-form").onsubmit = (e) => {
+    e.preventDefault();
+    const neu = pruefeLink($("#link").value);
+    $("#link-meldung").textContent = neu ? "" : "Das ist kein gültiger Link. Er muss mit https:// beginnen.";
+    if (!neu) return $("#link").focus();
+    link = neu; datei = null; $("#datei").value = ""; $("#datei-meldung").textContent = "";
+    video.pause();
+    if (link.art === "direkt") {
+      zeigeBild(true); $("#weiter").hidden = true;
+      link.cors = true; video.crossOrigin = "anonymous"; video.src = link.url;
+      return;
+    }
+    video.removeAttribute("src"); video.load();
+    zeigeBild(false); $("#weiter").hidden = false;
+    $("#plattform-hinweis").textContent = `Link von ${link.name} erkannt. Er wird mit deinem Spiel gespeichert, aber noch nicht automatisch ausgewertet. Dich erkennt die KI später an Trikotnummer und Trikotfarbe.`;
+  };
 
   $("#datei").onchange = (e) => {
     datei = e.target.files[0]; if (!datei) return;
     $("#datei-meldung").textContent = "";
     if (url) URL.revokeObjectURL(url);
-    auswahl = null; marker.hidden = true;
+    link = null; $("#link").value = ""; $("#link-meldung").textContent = "";
+    zeigeBild(true);
+    video.removeAttribute("crossorigin");
     video.src = url = URL.createObjectURL(datei);
   };
   video.onloadedmetadata = () => { $("#weiter").hidden = false; video.currentTime = Math.min(1, video.duration / 2); };
   video.onerror = () => {
+    if (!video.getAttribute("src")) return;
+    if (link?.cors) { // Manche Server erlauben nur das Abspielen, nicht das Weiterverarbeiten.
+      link.cors = false; video.removeAttribute("crossorigin"); video.src = link.url; return;
+    }
+    if (link) { $("#weiter").hidden = true; $("#link-meldung").textContent = "Unter diesem Link lässt sich kein Video öffnen. Prüfe, ob er ohne Anmeldung erreichbar ist, oder wähle die Videodatei aus."; return; }
     $("#weiter").hidden = true;
     $("#datei-meldung").textContent = "Dein Browser kann dieses Video nicht öffnen. Speichere es als MP4 (H.264) und wähle es erneut aus.";
   };
@@ -127,7 +183,7 @@ function neuesSpiel() {
     e.preventDefault();
     const f = e.target.elements, meldung = $("#angaben-meldung");
     const n = Number(f.nummer.value);
-    const fehler = !auswahl ? ["Klicke dich zuerst im Video an.", video]
+    const fehler = !auswahl && link?.art !== "plattform" ? ["Klicke dich zuerst im Video an.", video]
       : !f.team.value.trim() ? ["Gib deine Mannschaft ein.", f.team]
       : !f.gegner.value.trim() ? ["Gib den Gegner ein.", f.gegner]
       : !(Number.isInteger(n) && n >= 1 && n <= 99) ? ["Gib eine Trikotnummer von 1 bis 99 ein.", f.nummer]
@@ -136,14 +192,14 @@ function neuesSpiel() {
     if (fehler) { meldung.textContent = fehler[0]; fehler[1].scrollIntoView({ block: "center" }); fehler[1].focus?.(); return; }
     const spiel = {
       id: `s${Date.now().toString(36)}`, team: f.team.value.trim(), gegner: f.gegner.value.trim(), datum: f.datum.value,
-      nummer: n, farbe: f.farbe.value.trim(), dauer: video.duration, auswahl, datei: datei.name, groesse: datei.size, aktionen: [],
+      nummer: n, farbe: f.farbe.value.trim(), dauer: video.duration || null, auswahl, link, datei: datei?.name, groesse: datei?.size, aktionen: [],
     };
     if (BEREIT) {
-      try { Object.assign(spiel, await analysiere(datei, spiel)); }
+      try { Object.assign(spiel, await analysiere(datei ?? link.url, spiel)); }
       catch (err) { meldung.textContent = `Die Auswertung ist fehlgeschlagen: ${err.message}`; return; }
     }
     if (!speicher.sichereSpiel(spiel)) { meldung.textContent = "Dein Browser erlaubt kein Speichern. Schalte den privaten Modus aus und versuche es erneut."; return; }
-    videos.set(spiel.id, datei);
+    if (datei) videos.set(spiel.id, datei);
     location.hash = `#/spiel/${spiel.id}`;
   };
 }
@@ -276,11 +332,15 @@ function tabTeam(ziel, spiel) {
 
 /* ---------- Video wieder öffnen ---------- */
 function brauchtVideo(ziel, spiel, danach) {
-  ziel.innerHTML = `<div class="leer"><h2>Wähle dein Video noch einmal aus</h2><p>Dein Video wird nirgends gespeichert. Öffne die Datei „${sicher(spiel.datei)}“, um weiterzumachen.</p>
+  const nurLink = spiel.link && !spiel.datei;
+  ziel.innerHTML = `<div class="leer">${nurLink
+    ? `<h2>Dein Link ist gespeichert</h2><p>Videos von ${sicher(spiel.link.name)} kann die Seite noch nicht selbst laden. Lade das Video dort herunter und wähle die Datei hier aus, um schon jetzt Szenen zu markieren.</p><a href="${sicher(spiel.link.url)}" target="_blank" rel="noopener noreferrer">Video bei ${sicher(spiel.link.name)} öffnen</a>`
+    : `<h2>Wähle dein Video noch einmal aus</h2><p>Dein Video wird nirgends gespeichert. Öffne die Datei „${sicher(spiel.datei)}“, um weiterzumachen.</p>`}
     <input type="file" id="wieder" accept="video/*" aria-label="Spielvideo"><p class="meldung" id="wieder-meldung" role="alert"></p></div>`;
   $("#wieder").onchange = (e) => {
     const d = e.target.files[0]; if (!d) return;
-    if (d.size !== spiel.groesse) { $("#wieder-meldung").textContent = `Das ist eine andere Datei. Gesucht ist „${spiel.datei}“.`; return; }
+    if (spiel.groesse && d.size !== spiel.groesse) { $("#wieder-meldung").textContent = `Das ist eine andere Datei. Gesucht ist „${spiel.datei}“.`; return; }
+    if (!spiel.groesse) { spiel.datei = d.name; spiel.groesse = d.size; speicher.sichereSpiel(spiel); }
     videos.set(spiel.id, d); danach();
   };
 }
@@ -290,12 +350,11 @@ const TASTEN = [["1", "pass", true, "Pass angekommen"], ["2", "pass", false, "Fe
   ["5", "dribbling", true, "Dribbling gelungen"], ["6", "dribbling", false, "Ballverlust"], ["7", "abschluss", true, "Schuss aufs Tor"], ["8", "abschluss", false, "Schuss vorbei"], ["9", "gewinn", true, "Ballgewinn"]];
 
 function tabSzenen(ziel, spiel, zeige) {
-  const datei = videos.get(spiel.id);
-  if (!datei) return void brauchtVideo(ziel, spiel, () => zeige("szenen"));
-  const url = URL.createObjectURL(datei);
+  const q = quelle(spiel);
+  if (!q) return void brauchtVideo(ziel, spiel, () => zeige("szenen"));
   let letzte = null;
   ziel.innerHTML = `<p class="hinweis klein" style="margin-bottom:24px">Die KI-Auswertung ist noch nicht angeschlossen. Bis dahin markierst du deine Aktionen selbst, und die Seite berechnet daraus Werte, Spielfeld und Highlight-Video.</p>
-    <div class="bericht"><div><div class="video-buehne"><video id="v" src="${url}" controls playsinline></video></div>
+    <div class="bericht"><div><div class="video-buehne"><video id="v" ${q.cors} src="${sicher(q.url)}" controls playsinline></video></div>
       <div class="tasten">${TASTEN.map(([t, , , n], i) => `<button data-i="${i}">${n}<kbd>${t}</kbd></button>`).join("")}</div>
       <p class="klein leise">Drücke beim Abspielen die passende Zahl oder klicke auf die Aktion.</p></div>
     <div><div class="tafel"><p class="klein" id="ort-text" style="margin-bottom:10px">Markiere eine Aktion. Danach kannst du hier anklicken, wo sie war.</p><div id="ort"></div></div>
@@ -331,7 +390,7 @@ function tabSzenen(ziel, spiel, zeige) {
   };
   document.addEventListener("keydown", taste);
   sichern();
-  return () => { document.removeEventListener("keydown", taste); video.pause(); URL.revokeObjectURL(url); };
+  return () => { document.removeEventListener("keydown", taste); video.pause(); q.frei(); };
 }
 
 /* ---------- Highlight-Video ---------- */
@@ -348,11 +407,11 @@ function schnitte(aktionen, dauer) {
 
 function tabHighlights(ziel, spiel, zeige) {
   if (!spiel.aktionen.length) return void tabSpieler(ziel, spiel, zeige);
-  if (!spiel.beispiel && !videos.get(spiel.id)) return void brauchtVideo(ziel, spiel, () => zeige("highlights"));
+  const q = spiel.beispiel ? null : quelle(spiel);
+  if (!spiel.beispiel && !q) return void brauchtVideo(ziel, spiel, () => zeige("highlights"));
   const beste = new Set(highlights(spiel.aktionen));
-  const url = spiel.beispiel ? null : URL.createObjectURL(videos.get(spiel.id));
   ziel.innerHTML = `<div class="bericht"><div>
-      ${spiel.beispiel ? '<div class="tafel"><p id="szene-text" style="margin-bottom:12px"></p><div id="feld"></div></div>' : `<div class="video-buehne"><video id="v" src="${url}" playsinline></video></div>`}
+      ${spiel.beispiel ? '<div class="tafel"><p id="szene-text" style="margin-bottom:12px"></p><div id="feld"></div></div>' : `<div class="video-buehne"><video id="v" ${q.cors} src="${sicher(q.url)}" playsinline></video></div>`}
       <div class="knopf-reihe" style="margin-top:16px"><button class="knopf" id="los">Highlights abspielen</button>
       <button class="knopf zweit" id="export" ${spiel.beispiel ? "disabled" : ""}>Video herunterladen</button></div>
       <p class="klein leise" id="status" role="status" style="margin-top:12px">${spiel.beispiel ? "Zum Beispielspiel gibt es kein echtes Video. Deshalb siehst du die Szenen auf dem Spielfeld." : "Beim Herunterladen läuft das Video einmal komplett durch. Lass den Tab so lange offen. Der Ton wird nicht übernommen."}</p></div>
@@ -399,6 +458,7 @@ function tabHighlights(ziel, spiel, zeige) {
     if (await spiele(nr, async (i, n) => { status.textContent = `Szene ${i + 1} von ${n}`; })) status.textContent = "Alle Szenen abgespielt.";
   };
   exportKnopf.onclick = async () => {
+    if (!videos.has(spiel.id) && !spiel.link?.cors) { status.textContent = "Der Anbieter dieses Links erlaubt nur das Abspielen. Lade die Videodatei herunter und lege das Spiel damit neu an, um das Highlight-Video zu speichern."; return; }
     if (!gewaehlt().length) { status.textContent = "Wähle mindestens eine Szene aus."; return; }
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { status.textContent = "Dein Browser kann keine Videos erstellen. Öffne die Seite in Chrome, Edge oder Firefox."; return; }
     const nr = ++lauf, leinwand = document.createElement("canvas"), stift = leinwand.getContext("2d");
@@ -429,7 +489,7 @@ function tabHighlights(ziel, spiel, zeige) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     status.textContent = "Dein Highlight-Video ist fertig und wurde heruntergeladen.";
   };
-  return () => { lauf++; video.pause(); URL.revokeObjectURL(url); };
+  return () => { lauf++; video.pause(); q.frei(); };
 }
 
 window.addEventListener("hashchange", route);
