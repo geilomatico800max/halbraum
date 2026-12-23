@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halbraum: Spielanalyse für Amateurfußballer</title>
+<meta name="description" content="Spielanalyse für Amateurfußballer: Video auswählen, Spieler anklicken, Werte und Highlights ansehen.">
+<!-- Prototyp: noch nicht für Suchmaschinen. Beim echten Start diese Zeile entfernen. -->
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="kopf"><div class="rahmen"><a class="marke" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="#14284b"/><path d="M13 4v18M4 13a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="2"/></svg>Halbraum</a><nav aria-label="Hauptmenü"><a class="nur-breit" href="index.html#ablauf">So funktioniert es</a><a href="anmelden.html">Anmelden</a><a class="knopf" href="registrieren.html">Registrieren</a></nav></div></header>
+<main>
+<section class="hero rahmen">
+  <div class="hero-text"><h1>Was hast du in 90&nbsp;Minuten wirklich gemacht?</h1>
+    <div><p>Lade dein Spielvideo hoch und klicke dich an. Halbraum zeigt dir deine Pässe, Zweikämpfe und Laufwege und schneidet deine besten Szenen zusammen.</p>
+    <div class="knopf-reihe"><a class="knopf" href="registrieren.html">Kostenlos registrieren</a><a class="knopf zweit" href="app.html#/spiel/beispiel">Beispielspiel ansehen</a></div>
+    <p class="klein leise" style="margin:14px 0 0;font-size:.88rem">Prototyp: Zurzeit markierst du deine Szenen noch selbst.</p></div></div>
+  <div class="tafel">
+    <div class="tafel-kopf"><strong>Nummer 8, zentrales Mittelfeld</strong><span class="leise">Beispielspiel mit erfundenen Daten</span></div>
+    <div id="feld"></div>
+    <div class="regler"><input type="range" id="minute" min="1" max="90" value="90" aria-label="Spielminute"><output id="minute-text" for="minute">90. Minute</output></div>
+    <dl class="zaehler"><div><dt>Ballaktionen</dt><dd id="z-ball"></dd></div><div><dt>Pässe</dt><dd id="z-pass"></dd></div><div><dt>Zweikämpfe</dt><dd id="z-zwei"></dd></div><div><dt>Ballgewinne</dt><dd id="z-gewinn"></dd></div><div><dt>Abschlüsse</dt><dd id="z-schuss"></dd></div></dl>
+  </div>
+</section>
+<section class="abschnitt rahmen" id="ablauf"><h2>Vom Video zur Auswertung</h2>
+  <ol class="schritte"><li><strong>Video auswählen</strong><p class="leise">Nimm die Datei aus Veo, Hudl oder von deiner eigenen Kamera.</p></li>
+  <li><strong>Dich anklicken</strong><p class="leise">Ein Klick im Bild reicht, dazu deine Trikotnummer und Trikotfarbe.</p></li>
+  <li><strong>Spiel ansehen</strong><p class="leise">Du bekommst deine Werte, dein Spielfeld und dein Highlight-Video.</p></li></ol></section>
+<section class="abschnitt rahmen zweier"><div><h2>Diese Daten bekommst du</h2><p class="leise" style="margin-top:16px">Nicht jeder Wert lässt sich aus einem Video gleich genau bestimmen. Deshalb steht immer dabei, was gezählt und was geschätzt ist.</p></div>
+  <dl class="datenliste"><div><dt>Am Ball</dt><dd>Ballaktionen, angekommene Pässe, Fehlpässe, Dribblings und Abschlüsse</dd></div>
+  <div><dt>Gegen den Ball</dt><dd>Zweikämpfe und Ballgewinne</dd></div>
+  <div><dt>Auf dem Feld</dt><dd>Heatmap und jede Aktion an ihrem Ort</dd></div>
+  <div><dt>Geschätzt</dt><dd>Laufstrecke, Sprints und Höchsttempo</dd></div>
+  <div><dt>Experimentell</dt><dd>Vororientierung vor der Ballannahme</dd></div>
+  <div><dt>Mannschaft</dt><dd>Gesamtübersicht beider Teams, Mitspieler nur mit Trikotnummer</dd></div></dl></section>
+<section class="abschnitt rahmen"><h2>Was heute schon geht</h2>
+  <div class="status-liste"><div><h3>Funktioniert</h3><ul><li>Video öffnen und dich darin anklicken</li><li>Szenen selbst markieren und Werte berechnen lassen</li><li>Spielfeld, Heatmap und Spielverlauf</li><li>Highlight-Video schneiden und herunterladen</li></ul></div>
+  <div><h3>In Arbeit</h3><ul><li>Automatische Erkennung aller Aktionen durch KI</li><li>Laufwerte und Vororientierung</li><li>Mannschaftswerte aus deinem eigenen Video</li><li>Konto auf mehreren Geräten</li></ul></div></div></section>
+</main>
+<footer class="fuss"><div class="rahmen klein"><p class="leise">Halbraum ist ein Prototyp. Die KI-Auswertung ist noch nicht angeschlossen.</p>
+<nav aria-label="Rechtliches"><a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a><a href="agb.html">AGB</a></nav></div></footer>
+<script type="module" src="assets/js/start.js"></script>
+</body>
+</html>

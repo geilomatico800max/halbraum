@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registrieren | Halbraum</title>
+<meta name="description" content="Spielanalyse für Amateurfußballer: Video auswählen, Spieler anklicken, Werte und Highlights ansehen.">
+<!-- Prototyp: noch nicht für Suchmaschinen. Beim echten Start diese Zeile entfernen. -->
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="kopf"><div class="rahmen"><a class="marke" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="#14284b"/><path d="M13 4v18M4 13a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="2"/></svg>Halbraum</a><nav aria-label="Hauptmenü"><a class="nur-breit" href="index.html#ablauf">So funktioniert es</a><a href="anmelden.html">Anmelden</a><a class="knopf" href="registrieren.html">Registrieren</a></nav></div></header>
+<main>
+<div class="seite rahmen"><div class="schmal"><h1>Konto erstellen</h1><p class="leise">Schon registriert? <a href="anmelden.html">Anmelden</a></p>
+<p class="hinweis klein" style="margin-top:24px">Prototyp: Deine Angaben werden nur in diesem Browser gespeichert und an niemanden gesendet.</p>
+<form id="registrierung" novalidate>
+<div class="felder"><div class="feldgruppe"><label for="vorname">Vorname</label><input id="vorname" name="vorname" autocomplete="given-name" aria-describedby="vorname-meldung"><span class="meldung" id="vorname-meldung"></span></div>
+<div class="feldgruppe"><label for="nachname">Nachname</label><input id="nachname" name="nachname" autocomplete="family-name" aria-describedby="nachname-meldung"><span class="meldung" id="nachname-meldung"></span></div></div>
+<div class="feldgruppe"><label for="email">E-Mail-Adresse</label><input id="email" name="email" type="email" autocomplete="email" aria-describedby="email-meldung"><span class="meldung" id="email-meldung"></span></div>
+<div class="feldgruppe"><label for="telefon">Telefonnummer <span class="leise">(freiwillig)</span></label><input id="telefon" name="telefon" type="tel" autocomplete="tel" aria-describedby="telefon-meldung"><span class="meldung" id="telefon-meldung"></span></div>
+<div><label class="haken"><input type="checkbox" name="alter" aria-describedby="alter-meldung"><span>Ich bin mindestens 18 Jahre alt.</span></label><span class="meldung" id="alter-meldung"></span></div>
+<div><label class="haken"><input type="checkbox" name="agb" aria-describedby="agb-meldung"><span>Ich stimme den <a href="agb.html" target="_blank">AGB</a> zu.</span></label><span class="meldung" id="agb-meldung"></span></div>
+<div><label class="haken"><input type="checkbox" name="einwilligung" aria-describedby="einwilligung-meldung"><span>Ich willige ein, dass meine Spielvideos und Spieldaten ausgewertet werden. Das kann ich jederzeit widerrufen, indem ich mein Konto lösche.</span></label><span class="meldung" id="einwilligung-meldung"></span></div>
+<p class="klein leise">Wie wir mit deinen Daten umgehen, steht in der <a href="datenschutz.html" target="_blank">Datenschutzerklärung</a>.</p>
+<p class="meldung" id="formular-meldung" role="alert"></p>
+<div><button class="knopf">Konto erstellen</button></div></form></div></div>
+</main>
+<footer class="fuss"><div class="rahmen klein"><p class="leise">Halbraum ist ein Prototyp. Die KI-Auswertung ist noch nicht angeschlossen.</p>
+<nav aria-label="Rechtliches"><a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a><a href="agb.html">AGB</a></nav></div></footer>
+<script type="module" src="assets/js/konto.js"></script>
+</body>
+</html>

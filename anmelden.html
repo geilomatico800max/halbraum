@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anmelden | Halbraum</title>
+<meta name="description" content="Spielanalyse für Amateurfußballer: Video auswählen, Spieler anklicken, Werte und Highlights ansehen.">
+<!-- Prototyp: noch nicht für Suchmaschinen. Beim echten Start diese Zeile entfernen. -->
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="kopf"><div class="rahmen"><a class="marke" href="index.html"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="#14284b"/><path d="M13 4v18M4 13a9 9 0 0 1 18 0" fill="none" stroke="#fff" stroke-width="2"/></svg>Halbraum</a><nav aria-label="Hauptmenü"><a class="nur-breit" href="index.html#ablauf">So funktioniert es</a><a href="anmelden.html">Anmelden</a><a class="knopf" href="registrieren.html">Registrieren</a></nav></div></header>
+<main>
+<div class="seite rahmen"><div class="schmal"><h1>Anmelden</h1><p class="leise">Noch kein Konto? <a href="registrieren.html">Registrieren</a></p>
+<form id="anmeldung" novalidate><div class="feldgruppe"><label for="email">E-Mail-Adresse</label><input id="email" name="email" type="email" autocomplete="email" aria-describedby="email-meldung"><span class="meldung" id="email-meldung" role="alert"></span></div>
+<div><button class="knopf">Anmelden</button></div>
+<p class="klein leise">Im Prototyp genügt deine E-Mail-Adresse. Dein Konto findest du nur in dem Browser, in dem du es erstellt hast.</p></form></div></div>
+</main>
+<footer class="fuss"><div class="rahmen klein"><p class="leise">Halbraum ist ein Prototyp. Die KI-Auswertung ist noch nicht angeschlossen.</p>
+<nav aria-label="Rechtliches"><a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a><a href="agb.html">AGB</a></nav></div></footer>
+<script type="module" src="assets/js/konto.js"></script>
+</body>
+</html>
