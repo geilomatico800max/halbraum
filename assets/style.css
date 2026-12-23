@@ -209,3 +209,8 @@ kbd { font: inherit; font-size: 0.82rem; color: var(--text-leise); margin-left: 
   .spieltabelle .nur-breit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+.link-zeile { display: flex; gap: 12px; }
+.link-zeile input { flex: 1; min-width: 0; }
+.link-zeile .knopf { flex: none; }
+@media (max-width: 560px) { .link-zeile { flex-direction: column; } }
