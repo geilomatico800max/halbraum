@@ -13,6 +13,7 @@ from scipy.optimize import linear_sum_assignment
 BILDER_PRO_SEKUNDE = 6
 MIN_BILD_SEKUNDEN = 1.5  # nur von längeren Wegen werden Fotos für "Bist du das auch?" behalten
 SPIELERGROESSE = 1.8  # Meter, Maßstab für alle Schätzwerte
+BALL = .22 / SPIELERGROESSE  # Balldurchmesser im Verhältnis zur Körpergröße
 
 
 def geraet():
@@ -59,6 +60,63 @@ def bewege(m, p):
     return v[:2]
 
 
+def rasenkante(bild):
+    """Oberster Rasenpunkt für jede Bildspalte. Darüber sind Bäume, Zuschauer und Häuser, kein Ball."""
+    f = 160 / bild.shape[1]
+    hsv = cv2.cvtColor(cv2.resize(bild, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
+    gruen = cv2.inRange(hsv, (32, 55, 35), (92, 255, 255))
+    gruen = cv2.morphologyEx(cv2.morphologyEx(gruen, cv2.MORPH_OPEN, np.ones((3, 3))), cv2.MORPH_CLOSE, np.ones((7, 7)))
+    n, bereiche, werte, _ = cv2.connectedComponentsWithStats(gruen)
+    if n < 2 or werte[1:, 4].max() < .15 * gruen.size:
+        return lambda x: 0.0  # kein Rasen erkennbar, dann nichts ausschließen
+    feld = bereiche == 1 + werte[1:, 4].argmax()
+    oben = np.where(feld.any(0), feld.argmax(0), feld.shape[0]).astype(np.uint8)
+    oben = cv2.medianBlur(oben.reshape(1, -1), 5).ravel() / f
+    return lambda x: float(oben[min(159, max(0, int(x * f)))])
+
+
+def bewegtes(vorher, jetzt, m, kaesten, f, groesse):
+    """Kleine helle Flecken, die sich zwischen zwei direkt folgenden Bildern anders bewegen als die Kamera."""
+    k = m.copy()
+    k[:2, 2] *= f
+    h, b = jetzt.shape
+    diff = cv2.subtract(jetzt, cv2.warpAffine(vorher, k[:2], (b, h), borderMode=cv2.BORDER_REPLICATE))
+    diff[:4], diff[-4:], diff[:, :4], diff[:, -4:] = 0, 0, 0, 0
+    for x1, y1, x2, y2 in kaesten:  # Arme und Beine bewegen sich auch, deshalb Spieler ausblenden
+        rx, ry = .15 * (x2 - x1), .04 * (y2 - y1)
+        diff[max(0, int((y1 - ry) * f)):int((y2 + ry) * f), max(0, int((x1 - rx) * f)):int((x2 + rx) * f)] = 0
+    _, _, werte, mitte = cv2.connectedComponentsWithStats((diff > 38).astype(np.uint8))
+    liste = []
+    for (_, _, w, hh, a), (x, y) in zip(werte[1:], mitte[1:]):
+        soll = groesse(y / f) * f
+        if .5 * soll < max(w, hh) < 3.5 * soll + 2 and min(w, hh) < 2 * soll + 1 and a >= 3:
+            liste.append((float(x / f), float(y / f), .1, float(max(w, hh) / f)))
+    return liste if len(liste) <= 12 else []  # sehr viele Flecken heißt: Kamera wackelt, Regen oder Rauschen
+
+
+class Ruhepunkte:
+    """Merkt sich Stellen, an denen immer wieder ein "Ball" gemeldet wird: Schrift, Hütchen, Ersatzbälle."""
+
+    def __init__(self, breite):
+        self.radius, self.punkte = breite / 200, []
+
+    def weiter(self, m, i, takt):
+        for p in self.punkte:
+            p[0] = bewege(m, p[0])
+        self.punkte = [p for p in self.punkte if i - p[3] < 40 * takt]
+
+    def melde(self, x, y, i):
+        for p in self.punkte:
+            if np.hypot(p[0][0] - x, p[0][1] - y) < self.radius:
+                if p[3] < i:
+                    p[1] += 1
+                p[3] = i
+                p[0] = .7 * p[0] + .3 * np.array([x, y])
+                return p
+        self.punkte.append([np.array([x, y], float), 1, i, i])
+        return self.punkte[-1]
+
+
 class Spur:
     __slots__ = ("bilder", "kaesten", "farben", "tempo", "zuletzt", "fotos")
 
@@ -81,7 +139,7 @@ def erkenne(pfad, melde=lambda anteil: None, bis=None):
     wo = geraet()
     # Mit Grafikchip das genauere Modell in voller Auflösung, sonst dauert es zu lange.
     modell, kante = ("yolo11s.pt", 1280) if wo == "cpu" else ("yolo11m.pt", 1920)
-    netz = YOLO(modell)
+    netz, zoom = YOLO(modell), kante * 2 // 3 // 32 * 32
     film = cv2.VideoCapture(str(pfad))
     if not film.isOpened():
         raise ValueError("Das Video lässt sich nicht öffnen.")
@@ -92,12 +150,16 @@ def erkenne(pfad, melde=lambda anteil: None, bis=None):
     schritt = max(1, round(fps / BILDER_PRO_SEKUNDE))
     takt = fps / schritt
     aktiv, fertig, baelle, bewegungen, zeiten = [], [], [], [], []
-    alt, breite, hoehe = None, 0, 0
+    alt, vorher, breite, hoehe = None, None, 0, 0
+    ruhe, ballort, ballzeit, hoehen = None, None, -99, []
 
     for nr in range(gesamt):
         if not film.grab():
             break
         if nr % schritt:
+            if nr % schritt == schritt - 1:  # direkt vorheriges Bild, zeigt schnelle Bälle
+                ok, bild = film.retrieve()
+                vorher = cv2.cvtColor(cv2.resize(bild, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY) if ok else None
             continue
         ok, bild = film.retrieve()
         if not ok:
@@ -105,10 +167,11 @@ def erkenne(pfad, melde=lambda anteil: None, bis=None):
         i = len(zeiten)
         zeiten.append(nr / fps)
         hoehe, breite = bild.shape[:2]
-        erg = netz.predict(bild, imgsz=kante, conf=.08, classes=[0, 32], device=wo, verbose=False)[0].boxes
+        erg = netz.predict(bild, imgsz=kante, conf=.05, classes=[0, 32], device=wo, verbose=False)[0].boxes
         art, sicher, kasten = erg.cls.cpu().numpy(), erg.conf.cpu().numpy(), erg.xyxy.cpu().numpy()
         personen = [k for a, s, k in zip(art, sicher, kasten) if a == 0 and s > .3 and k[3] - k[1] > 14]
-        baelle.append([((k[0] + k[2]) / 2, (k[1] + k[3]) / 2, float(s)) for a, s, k in zip(art, sicher, kasten) if a == 32])
+        kante_oben = rasenkante(bild)
+        funde = [((k[0] + k[2]) / 2, (k[1] + k[3]) / 2, float(s), max(k[2] - k[0], k[3] - k[1])) for a, s, k in zip(art, sicher, kasten) if a == 32]
         farben = [trikotfarbe(bild, k) for k in personen]
 
         f = 640 / breite
@@ -118,7 +181,37 @@ def erkenne(pfad, melde=lambda anteil: None, bis=None):
         alt = grau
         if m is None:  # Schnitt im Video: alle Wege enden hier.
             fertig += aktiv
-            aktiv, m = [], np.eye(3)
+            aktiv, m, ballort, ruhe = [], np.eye(3), None, None
+
+        # Ball: ganzes Bild, bewegte Flecken und ein vergrößerter Ausschnitt dort, wo er zuletzt war.
+        hoehen = (hoehen + [(k[3], k[3] - k[1]) for k in personen])[-400:]
+        a, c = gerade(hoehen)
+        groesse = lambda y: max(5, BALL * max(20, a * y + c))
+        if vorher is not None:
+            halb = cv2.cvtColor(cv2.resize(bild, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+            kurz = kamerabewegung(vorher, halb, personen, .5)
+            if kurz is not None:
+                funde += [b for b in bewegtes(vorher, halb, kurz, personen, .5, groesse) if b[1] > kante_oben(b[0]) + 4]
+        ruhe = ruhe or Ruhepunkte(breite)
+        ruhe.weiter(m, i, takt)
+        if ballort is not None:
+            ballort = bewege(m, ballort)
+        ziel = ballort if ballort is not None and i - ballzeit < 2 * takt else np.median([[(k[0] + k[2]) / 2, k[3]] for k in personen], axis=0) if personen else np.array([breite / 2, hoehe / 2])
+        zb, zh = breite // 3, min(hoehe, breite // 3 * 9 // 16)
+        zx, zy = int(np.clip(ziel[0] - zb / 2, 0, breite - zb)), int(np.clip(ziel[1] - zh / 2, 0, hoehe - zh))
+        nah = netz.predict(cv2.resize(bild[zy:zy + zh, zx:zx + zb], (zoom, round(zoom * zh / zb)), interpolation=cv2.INTER_CUBIC),
+                           imgsz=zoom, conf=.08, classes=[32], device=wo, verbose=False)[0].boxes
+        for (x, y, w, h), s in zip(nah.xywh.cpu().numpy() * zb / zoom, nah.conf.cpu().numpy()):
+            funde.append((zx + x, zy + y, float(s), max(w, h)))
+        gut = []
+        for x, y, s, w in funde:
+            if not .35 < w / groesse(y) < 4 or y < kante_oben(x) - 2 * groesse(y):
+                continue
+            p = ruhe.melde(x, y, i)
+            gut.append((float(x), float(y), s))
+            if (p[1] < 4 or i - p[2] < 1.5 * takt) and s > .15 and (ballort is None or i - ballzeit > takt or np.hypot(x - ballort[0], y - ballort[1]) < .12 * breite):
+                ballort, ballzeit = np.array([x, y]), i
+        baelle.append(gut)
 
         for s in aktiv:
             s.zuletzt = bewege(m, s.zuletzt + s.tempo)
@@ -160,6 +253,21 @@ def erkenne(pfad, melde=lambda anteil: None, bis=None):
             "spuren": [{"b": np.array(s.bilder), "k": np.array(s.kaesten, np.float32), "f": np.median(np.array(s.farben, np.float32), axis=0),
                         "fotos": [f for _, f in sorted(s.fotos, key=lambda f: -f[0])[:3]] if len(s.bilder) > MIN_BILD_SEKUNDEN * takt else []}
                        for s in fertig if len(s.bilder) >= 3]}
+
+
+def gerade(paare):
+    """Körpergröße h = a * y + c aus (Fußposition y, Größe h), unempfindlich gegen Ausreißer."""
+    if len(paare) < 12:
+        return 0.0, float(np.median([h for _, h in paare])) if paare else 80.0
+    y, h = np.array(paare).T
+    if np.ptp(y) < 40:
+        return 0.0, float(np.median(h))
+    gut = np.ones(len(y), bool)
+    for _ in range(6):
+        a, c = np.polyfit(y[gut], h[gut], 1)
+        rest = abs(h - (a * y + c))
+        gut = rest < max(3, 2 * np.median(rest[gut]))
+    return float(a), float(c)
 
 
 def kamera_zwischen(d, i, j):
@@ -269,28 +377,75 @@ def kandidaten(d, eigene, weg, anzahl=24):
 
 
 def ballweg(d):
-    """Ein Ball je Bild. Liegengebliebene Bälle neben dem Feld fallen heraus, weil sie sich nicht bewegen."""
+    """Der wahrscheinlichste Ballweg: Funde, die zusammen eine mögliche Flugbahn ergeben und nicht stillstehen.
+
+    Als Ball zählt nur, was die KI selbst erkannt hat. Bewegte Flecken (Sicherheit .1) füllen kurze Lücken dazwischen.
+    """
     if "ballweg" in d:
         return d["ballweg"]
-    n, takt = len(d["zeiten"]), d["takt"]
-    weg, letzte, seit = [None] * n, None, 99
+    n, takt, (a, c) = len(d["zeiten"]), d["takt"], massstab(d)
+    ruhe, mitglied, funde = None, [], []
     for i in range(n):
         m = d["bewegungen"][i]
-        if m is None:
-            letzte, seit = None, 99
-        elif letzte is not None:
-            letzte = bewege(m, letzte)
-        seit += 1
-        wahl = None
-        for x, y, s in d["baelle"][i]:
-            sprung = np.hypot(x - letzte[0], y - letzte[1]) / d["breite"] if letzte is not None else 0
-            if letzte is not None and seit < takt and sprung > .06 * seit + .02:
+        if m is None or ruhe is None:
+            ruhe = Ruhepunkte(d["breite"])
+        else:
+            ruhe.weiter(m, i, takt)
+        mitglied.append([ruhe.melde(x, y, i) for x, y, _ in d["baelle"][i]])
+    for i in range(n):  # erst jetzt ist bekannt, wie oft an jeder Stelle etwas gemeldet wurde
+        funde.append([f for f, p in zip(d["baelle"][i], mitglied[i]) if not (p[1] >= 5 and p[3] - p[2] > 3 * takt)])
+
+    wert, von = [[] for _ in range(n)], [[] for _ in range(n)]
+    luecke = max(2, round(.8 * takt))
+    for i in range(n):
+        m, frueher = np.eye(3), []
+        for j in range(i - 1, max(-1, i - luecke - 1), -1):
+            if d["bewegungen"][j + 1] is None:
+                break
+            m = m @ d["bewegungen"][j + 1]
+            frueher += [(j, q, bewege(m, funde[j][q])) for q in range(len(funde[j]))]
+        for x, y, s in funde[i]:
+            meter = max(8, a * y + c) / SPIELERGROESSE
+            best, her = 0.0, None
+            for j, q, p in frueher:
+                weg = math.hypot(x - p[0], y - p[1]) / meter
+                tempo = weg / ((i - j) / takt)
+                if tempo < 32:
+                    w = wert[j][q] - .06 * (i - j - 1) - .004 * tempo
+                    if w > best:
+                        best, her = w, (j, q)
+            wert[i].append(best + s)
+            von[i].append(her)
+
+    weg, frei = [None] * n, np.ones(n, bool)
+    for w, i, q in sorted(((w, i, q) for i in range(n) for q, w in enumerate(wert[i])), reverse=True):
+        if w < .55:
+            break
+        kette, stelle = [], (i, q)
+        while stelle and frei[stelle[0]]:
+            kette.append(stelle)
+            stelle = von[stelle[0]][stelle[1]]
+        kette.reverse()
+        sicher = [n for n, (j, k) in enumerate(kette) if funde[j][k][2] > .1]
+        teile = []
+        for n in sicher:
+            if teile and kette[n][0] - kette[teile[-1][-1]][0] <= takt:
+                teile[-1].append(n)
+            else:
+                teile.append([n])
+        for teil in teile:
+            werte = [funde[kette[n][0]][kette[n][1]][2] for n in teil]
+            if len(teil) < 3 or sum(werte) < .6 or max(werte) < .25:
                 continue
-            wert = s - sprung
-            if s > .12 and (wahl is None or wert > wahl[0]):
-                wahl = (wert, x, y)
-        if wahl:
-            weg[i], letzte, seit = (wahl[1], wahl[2]), np.array(wahl[1:]), 0
+            stueck = kette[teil[0]:teil[-1] + 1]
+            frei[stueck[0][0]:stueck[-1][0] + 1] = False
+            for (j, k), (jj, kk) in zip(stueck, stueck[1:] + [stueck[-1]]):
+                weg[j] = funde[j][k][:2]
+                if jj - j > 1:  # kurze Lücken geradlinig füllen
+                    ende = bewege(np.linalg.inv(kamera_zwischen(d, j, jj)), funde[jj][kk])
+                    for t in range(j + 1, jj):
+                        g = (t - j) / (jj - j)
+                        weg[t] = tuple(bewege(kamera_zwischen(d, j, t), (1 - g) * np.array(funde[j][k][:2]) + g * ende))
     d["ballweg"] = weg
     return weg
 
@@ -329,13 +484,7 @@ def massstab(d):
     """Körpergröße in Pixeln als Funktion der Fußposition: h = a * (y - horizont), aus allen Spielern geschätzt."""
     if "massstab" not in d:
         k = np.concatenate([s["k"] for s in d["spuren"]])
-        y, h = k[:, 3], k[:, 3] - k[:, 1]
-        gut = np.ones(len(y), bool)
-        for _ in range(6):
-            a, c = np.polyfit(y[gut], h[gut], 1)
-            rest = abs(h - (a * y + c))
-            gut = rest < max(3, 2 * np.median(rest[gut]))
-        d["massstab"] = (float(a), float(c))
+        d["massstab"] = gerade(np.stack([k[:, 3], k[:, 3] - k[:, 1]], axis=1))
     return d["massstab"]
 
 

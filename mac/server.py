@@ -21,6 +21,7 @@ PORT = int(os.environ.get("HALBRAUM_PORT", 8787))
 SEITE = Path(__file__).resolve().parent.parent
 ABLAGE = Path(os.environ.get("HALBRAUM_ABLAGE", Path.home() / "Halbraum"))
 TEST = os.environ.get("HALBRAUM_TEST") == "1"
+ERKANNT = "erkannt-2.pkl"  # Nummer erhöhen, wenn sich die Erkennung ändert, dann wird neu ausgewertet
 MAX_BYTES = 25 * 1024 ** 3
 ENDUNGEN = {".mp4": "video/mp4", ".mov": "video/quicktime", ".m4v": "video/mp4", ".webm": "video/webm"}
 NUR_ANSEHEN = {"veo.co": "Veo", "veo.com": "Veo", "hudl.com": "Hudl", "youtube.com": "YouTube", "youtu.be": "YouTube"}
@@ -96,7 +97,7 @@ def daten(nr):
     with sperre:
         if nr not in speicher:
             speicher.clear()
-            speicher[nr] = auswertung.lade(ABLAGE / nr / "erkannt.pkl")
+            speicher[nr] = auswertung.lade(ABLAGE / nr / ERKANNT)
         return speicher[nr]
 
 
@@ -105,7 +106,7 @@ def zustand(nr):
         return stand[nr]
     if not video(nr):
         return {"schritt": "fehler", "meldung": "Dieses Video gibt es auf diesem Rechner nicht mehr."}
-    return {"schritt": "fertig" if (ABLAGE / nr / "erkannt.pkl").exists() else "bereit", "anteil": 1}
+    return {"schritt": "fertig" if (ABLAGE / nr / ERKANNT).exists() else "bereit", "anteil": 1}
 
 
 def arbeite():
@@ -114,7 +115,7 @@ def arbeite():
         try:
             stand[nr] = {"schritt": "analyse", "anteil": 0, "seit": time.time()}
             d = auswertung.erkenne(video(nr), lambda a: stand[nr].update(anteil=a))
-            auswertung.sichere(d, ABLAGE / nr / "erkannt.pkl")
+            auswertung.sichere(d, ABLAGE / nr / ERKANNT)
             stand[nr] = {"schritt": "fertig", "anteil": 1}
         except Exception as e:
             traceback.print_exc()
