@@ -1,6 +1,6 @@
 import { BEISPIEL, TYPEN, beschreibe, highlights, kennzahlen, minute, uhr } from "./daten.js";
 import { feld } from "./feld.js";
-import { BEREIT, analysiere } from "./analyse.js";
+import * as ki from "./analyse.js";
 import * as speicher from "./speicher.js";
 
 const buehne = document.querySelector("#app");
@@ -21,12 +21,14 @@ function pruefeLink(text) {
 
 // Liefert das Video eines Spiels, egal ob aus einer Datei oder von einem direkten Link.
 function quelle(spiel) {
+  if (spiel.server && server) return { url: `api/video/${spiel.server}`, cors: "", frei: () => {} };
   const datei = videos.get(spiel.id);
   if (datei) { const url = URL.createObjectURL(datei); return { url, cors: "", frei: () => URL.revokeObjectURL(url) }; }
   if (spiel.link?.art === "direkt") return { url: spiel.link.url, cors: spiel.link.cors ? 'crossorigin="anonymous"' : "", frei: () => {} };
   return null;
 }
 let aufraeumen = () => {};
+let server = false; // true, wenn das Auswertungsprogramm auf diesem Rechner läuft
 
 const sicher = (s) => String(s ?? "").replace(/[&<>"']/g, (z) => `&#${z.charCodeAt(0)};`);
 const datum = (d) => d ? new Date(`${d}T12:00`).toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }) : "Ohne Datum";
@@ -86,17 +88,18 @@ function kontoSeite() {
 
 /* ---------- Spiel hochladen ---------- */
 function neuesSpiel() {
-  let datei = null, link = null, auswahl = null, url = null;
-  aufraeumen = () => url && URL.revokeObjectURL(url);
+  let datei = null, link = null, auswahl = null, url = null, geladen = null, lauf = 0;
+  aufraeumen = () => { lauf++; if (url) URL.revokeObjectURL(url); };
   buehne.innerHTML = `
     <div class="app-kopf"><div><h1>Spiel hochladen</h1><p class="leise">Link einfügen oder Datei auswählen, dich anklicken, fertig.</p></div></div>
     <form id="link-form" novalidate style="margin:0 0 28px"><div class="feldgruppe"><label for="link">Link zum Spielvideo</label>
       <div class="link-zeile"><input id="link" type="url" inputmode="url" placeholder="https://" autocomplete="off" aria-describedby="link-meldung"><button class="knopf">Link übernehmen</button></div>
       <p class="meldung" id="link-meldung" role="alert"></p>
-      <p class="klein leise">Zum Beispiel von Veo, Hudl, YouTube oder Dropbox.</p></div></form>
+      <p class="klein leise">${server ? "Freigabelink von Google Drive, Dropbox, Nextcloud oder ein direkter Videolink." : "Zum Beispiel von Veo, Hudl, YouTube oder Dropbox."}</p></div></form>
     <div class="feldgruppe"><label for="datei">Oder Videodatei auswählen <span class="leise">(MP4, MOV oder WebM)</span></label>
       <input type="file" id="datei" accept="video/*"><p class="meldung" id="datei-meldung" role="alert"></p>
       <p class="klein leise">Bei Veo und Hudl kannst du dein Spiel als Videodatei herunterladen, wenn dein Verein das erlaubt. Das Video bleibt auf deinem Gerät.</p></div>
+    <p class="hinweis" id="lade-text" role="status" style="margin-top:24px" hidden></p>
     <div id="weiter" hidden>
       <p class="hinweis block" id="plattform-hinweis" role="status" hidden></p>
       <div class="block" id="bild-auswahl"><h2>Welcher Spieler bist du?</h2><p class="leise">Spule zu einer Stelle, an der du gut zu sehen bist, und klicke dich im Bild an.</p>
@@ -125,8 +128,26 @@ function neuesSpiel() {
     $("#bild-auswahl").hidden = !ja; $("#plattform-hinweis").hidden = ja;
     $("#absenden").textContent = ja ? "Auswertung starten" : "Spiel speichern";
   };
+  // Mit laufendem Programm holt der Server das Video, egal ob Link oder Datei.
+  const holeVomServer = async (auftrag, meldung) => {
+    const nr = ++lauf;
+    $("#weiter").hidden = true; video.pause(); datei = null; link = null; geladen = null; meldung.textContent = "";
+    $("#lade-text").hidden = false; $("#lade-text").textContent = "Video wird geladen …";
+    try {
+      const { id } = await auftrag();
+      const s = await ki.warte(id, ["bereit", "fertig"], (z) => { $("#lade-text").textContent = z.anteil ? `Video wird geladen: ${Math.round(z.anteil * 100)} %` : "Video wird geladen …"; }, () => nr !== lauf);
+      if (!s) return;
+      geladen = id; zeigeBild(true); video.removeAttribute("crossorigin"); video.src = `api/video/${id}`;
+    } catch (err) { if (nr === lauf) meldung.textContent = err.message; }
+    if (nr === lauf) $("#lade-text").hidden = true;
+  };
   $("#link-form").onsubmit = (e) => {
     e.preventDefault();
+    if (server) {
+      const text = $("#link").value.trim();
+      $("#datei").value = "";
+      return holeVomServer(() => ki.ladeLink(/^[a-z]+:/i.test(text) ? text : `https://${text}`), $("#link-meldung"));
+    }
     const neu = pruefeLink($("#link").value);
     $("#link-meldung").textContent = neu ? "" : "Das ist kein gültiger Link. Er muss mit https:// beginnen.";
     if (!neu) return $("#link").focus();
@@ -144,6 +165,7 @@ function neuesSpiel() {
 
   $("#datei").onchange = (e) => {
     datei = e.target.files[0]; if (!datei) return;
+    if (server) { const d = datei; $("#link").value = ""; $("#link-meldung").textContent = ""; return holeVomServer(() => ki.ladeDatei(d), $("#datei-meldung")); }
     $("#datei-meldung").textContent = "";
     if (url) URL.revokeObjectURL(url);
     link = null; $("#link").value = ""; $("#link-meldung").textContent = "";
@@ -192,11 +214,11 @@ function neuesSpiel() {
     if (fehler) { meldung.textContent = fehler[0]; fehler[1].scrollIntoView({ block: "center" }); fehler[1].focus?.(); return; }
     const spiel = {
       id: `s${Date.now().toString(36)}`, team: f.team.value.trim(), gegner: f.gegner.value.trim(), datum: f.datum.value,
+      server: geladen, klicks: geladen ? [auswahl] : undefined, ids: geladen ? [] : undefined,
       nummer: n, farbe: f.farbe.value.trim(), dauer: video.duration || null, auswahl, link, datei: datei?.name, groesse: datei?.size, aktionen: [],
     };
-    if (BEREIT) {
-      try { Object.assign(spiel, await analysiere(datei ?? link.url, spiel)); }
-      catch (err) { meldung.textContent = `Die Auswertung ist fehlgeschlagen: ${err.message}`; return; }
+    if (geladen) {
+      try { await ki.starte(geladen); } catch (err) { meldung.textContent = err.message; return; }
     }
     if (!speicher.sichereSpiel(spiel)) { meldung.textContent = "Dein Browser erlaubt kein Speichern. Schalte den privaten Modus aus und versuche es erneut."; return; }
     if (datei) videos.set(spiel.id, datei);
@@ -212,7 +234,8 @@ function spielSeite(id) {
     return;
   }
   const reiter = [["spieler", "Spieler"], ["team", "Mannschaft"], ["highlights", "Highlight-Video"]];
-  if (!spiel.beispiel) reiter.unshift(["szenen", "Szenen markieren"]);
+  if (spiel.server) reiter.push(["szenen", "Szenen ergänzen"]);
+  else if (!spiel.beispiel) reiter.unshift(["szenen", "Szenen markieren"]);
   buehne.innerHTML = `
     <div class="app-kopf"><div><h1>${sicher(spiel.team)} gegen ${sicher(spiel.gegner)}</h1>
       <p class="leise">Nummer ${spiel.nummer}, ${datum(spiel.datum)}</p></div>
@@ -227,7 +250,7 @@ function spielSeite(id) {
     stop(); stop = () => {};
     $$("[data-tab]").forEach((b) => { const an = b.dataset.tab === k; b.setAttribute("aria-selected", an); b.tabIndex = an ? 0 : -1; });
     inhalt.setAttribute("aria-labelledby", `tab-${k}`);
-    stop = ({ szenen: tabSzenen, spieler: tabSpieler, team: tabTeam, highlights: tabHighlights })[k](inhalt, spiel, zeige) || (() => {});
+    stop = ({ szenen: tabSzenen, spieler: spiel.server ? tabKI : tabSpieler, team: tabTeam, highlights: tabHighlights })[k](inhalt, spiel, zeige) || (() => {});
   };
   $$("[data-tab]").forEach((b, i, alle) => {
     b.onclick = () => zeige(b.dataset.tab);
@@ -238,7 +261,7 @@ function spielSeite(id) {
   });
   if ($("#spiel-weg")) {
     $("#spiel-weg").onclick = (e) => {
-      if (e.target.dataset.sicher) { speicher.loescheSpiel(spiel.id); videos.delete(spiel.id); location.hash = "#/"; }
+      if (e.target.dataset.sicher) { if (spiel.server && server) ki.loesche(spiel.server).catch(() => {}); speicher.loescheSpiel(spiel.id); videos.delete(spiel.id); location.hash = "#/"; }
       else { e.target.dataset.sicher = "1"; e.target.textContent = "Wirklich löschen?"; }
     };
   }
@@ -330,6 +353,104 @@ function tabTeam(ziel, spiel) {
     <p class="klein leise" style="margin-top:14px">Mitspieler erscheinen nur mit ihrer Trikotnummer.</p></div></div>`;
 }
 
+/* ---------- Automatische Auswertung ---------- */
+function tabKI(ziel, spiel, zeige) {
+  let weg = false, bild = 0;
+  const aus = () => { weg = true; cancelAnimationFrame(bild); };
+  if (!server) {
+    ziel.innerHTML = '<div class="leer"><h2>Das Halbraum-Programm läuft nicht</h2><p>Starte es im Terminal und lade diese Seite neu.</p></div>';
+    return aus;
+  }
+  const fehler = (text) => {
+    ziel.innerHTML = `<div class="leer"><h2>Die Auswertung hat nicht geklappt</h2><p>${sicher(text)}</p><button class="knopf" id="nochmal">Noch einmal versuchen</button></div>`;
+    $("#nochmal").onclick = async () => { try { await ki.starte(spiel.server); zeige("spieler"); } catch (e) { fehler(e.message); } };
+  };
+  const hole = async () => {
+    const e = await ki.folge(spiel.server, spiel.klicks, spiel.ids);
+    spiel.aktionen = [...spiel.aktionen.filter((a) => !a.ki), ...e.aktionen].sort((a, b) => a.t - b.t);
+    speicher.sichereSpiel(spiel);
+    return e;
+  };
+  (async () => {
+    ziel.innerHTML = `<div class="leer"><h2>Dein Spiel wird ausgewertet</h2><progress id="balken" max="1" value="0" aria-label="Fortschritt der Auswertung"></progress>
+      <p id="rest" role="status">Die KI wird vorbereitet …</p><p class="klein leise">Du kannst diese Seite schließen. Das Terminal-Fenster muss offen und dein Mac wach bleiben.</p></div>`;
+    try {
+      await ki.warte(spiel.server, ["fertig"], (s) => {
+        if (weg || !$("#balken")) return;
+        $("#balken").value = s.anteil || 0;
+        const rest = s.anteil > 0.01 ? ((Date.now() / 1000 - s.seit) / s.anteil) * (1 - s.anteil) / 60 : null;
+        $("#rest").textContent = s.schritt === "wartet" ? "Wartet, bis das vorherige Spiel fertig ist." : rest === null ? "Die KI wird vorbereitet …"
+          : `${Math.round(s.anteil * 100)} % fertig, noch ungefähr ${Math.max(1, Math.round(rest))} Minuten`;
+      }, () => weg);
+      if (weg) return;
+      const e = await hole();
+      if (!weg) bericht(e);
+    } catch (err) { if (!weg) fehler(err.message); }
+  })();
+
+  function bericht(e) {
+    cancelAnimationFrame(bild);
+    const min = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} Min.`);
+    const eigene = kennzahlen(spiel.aktionen.filter((a) => !a.ki)), l = e.lauf, fehlt = "Noch nicht verfügbar";
+    const kontakte = spiel.aktionen.filter((a) => a.typ === "kontakt");
+    const hand = (w) => (w.alle ? [`${w.ok} von ${w.alle}`, "Von dir markiert"] : ["–", "Unter „Szenen ergänzen“ selbst markieren"]);
+    const werte = [
+      ["Im Bild gefunden", `${min(e.gefunden)}`, `von ${min(e.dauer)} Video. Alle Werte gelten nur für diese Zeit.`],
+      ["Ballaktionen", kontakte.length, `Automatisch erkannt. Der Ball war in ${Math.round(e.ball * 100)} % der Bilder zu sehen, es fehlen also welche.`],
+      ["Laufstrecke", l ? (l.meter < 1000 ? `${l.meter} m` : `${(l.meter / 1000).toFixed(1).replace(".", ",")} km`) : "–", l ? "Grobe Schätzung" : fehlt],
+      ["Meter pro Minute", l ? Math.round(l.meter / (l.sekunden / 60)) : "–", l ? "Grobe Schätzung" : fehlt],
+      ["Sprints", l ? l.sprints : "–", l ? "Grobe Schätzung, ab 25 km/h" : fehlt],
+      ["Höchsttempo", l ? `${String(l.spitze).replace(".", ",")} km/h` : "–", l ? "Grobe Schätzung" : fehlt],
+      ["Pässe", ...hand(eigene.pass)], ["Zweikämpfe", ...hand(eigene.zweikampf)], ["Abschlüsse", ...hand(eigene.abschluss)],
+      ["Vororientierung", "–", fehlt],
+    ];
+    ziel.innerHTML = `<div class="bericht"><div>
+        <div class="video-buehne"><video id="v" src="api/video/${spiel.server}" controls playsinline></video><canvas id="ring"></canvas></div>
+        <h2 style="font-size:1.3rem;margin:28px 0 12px">Deine Ballaktionen</h2>
+        <div class="tasten" id="kontakte">${kontakte.map((a) => `<button data-t="${a.t}">${uhr(a.t)}</button>`).join("") || "<p>In der gefundenen Zeit wurde keine Ballaktion erkannt.</p>"}</div></div>
+      <table class="werte"><thead><tr><th>Wert</th><th class="zahl">Nummer ${spiel.nummer}</th></tr></thead><tbody>
+        ${werte.map(([n, w, z]) => `<tr><td>${n}<small>${z}</small></td><td class="zahl wert">${w}</td></tr>`).join("")}</tbody></table></div>
+      ${e.kandidaten.length ? `<div class="block"><h2>Bist du das auch?</h2><p class="leise">Läufst du aus dem Bild, verliert die KI dich. Wähle alle Szenen aus, in denen du zu sehen bist, dann werden deine Werte vollständiger.</p>
+        <div class="galerie">${e.kandidaten.map((c) => `<label><input type="checkbox" value="${c.id}"><span>${Array.from({ length: c.fotos }, (_, i) => `<img src="api/foto/${spiel.server}/${c.id}/${i}" alt="" loading="lazy">`).join("")}</span>
+          <small>ab ${uhr(c.zeit)}, ${c.sekunden} s</small></label>`).join("")}</div>
+        <div class="knopf-reihe" style="margin-top:20px"><button class="knopf" id="dazu" disabled>Das bin ich</button></div><p class="meldung" id="dazu-meldung" role="alert"></p></div>` : ""}`;
+    const video = $("#v"), ring = $("#ring"), stift = ring.getContext("2d");
+    $("#kontakte").onclick = (ev) => { if (ev.target.dataset.t) { video.currentTime = Math.max(0, ev.target.dataset.t - 2); video.play(); video.scrollIntoView({ block: "center" }); } };
+    const erste = e.spur[0]?.[0] ?? 0;
+    video.addEventListener("loadedmetadata", () => { if (!video.currentTime) video.currentTime = kontakte[0] ? Math.max(0, kontakte[0].t - 2) : erste; }, { once: true });
+    const male = () => {
+      bild = requestAnimationFrame(male);
+      const r = video.getBoundingClientRect();
+      if (!r.width || !video.videoWidth) return;
+      if (ring.width !== Math.round(r.width) || ring.height !== Math.round(r.height)) { ring.width = Math.round(r.width); ring.height = Math.round(r.height); }
+      stift.clearRect(0, 0, ring.width, ring.height);
+      const t = video.currentTime; let a = 0, b = e.spur.length - 1;
+      while (a < b) { const m = (a + b) >> 1; if (e.spur[m][0] < t) a = m + 1; else b = m; }
+      const q = e.spur[a], p = e.spur[a - 1] ?? q;
+      if (!q || Math.min(Math.abs(q[0] - t), Math.abs(p[0] - t)) > 0.4) return;
+      const g = q[0] > p[0] && q[0] - p[0] < 1 ? Math.min(1, Math.max(0, (t - p[0]) / (q[0] - p[0]))) : 1;
+      const [x, y, h] = [1, 2, 3].map((i) => p[i] + (q[i] - p[i]) * g);
+      const f = Math.min(r.width / video.videoWidth, r.height / video.videoHeight), B = video.videoWidth * f, H = video.videoHeight * f;
+      const mx = (r.width - B) / 2 + x * B, my = (r.height - H) / 2 + y * H, rad = Math.max(9, h * H * 0.38);
+      stift.beginPath(); stift.ellipse(mx, my, rad, rad * 0.36, 0, 0, 7);
+      stift.lineWidth = 5; stift.strokeStyle = "#14284b"; stift.stroke(); stift.lineWidth = 2.5; stift.strokeStyle = "#fff"; stift.stroke();
+    };
+    male();
+    const dazu = $("#dazu");
+    if (!dazu) return;
+    const wahl = () => $$(".galerie input:checked", ziel).map((c) => Number(c.value));
+    $(".galerie").onchange = () => { dazu.disabled = !wahl().length; };
+    dazu.onclick = async () => {
+      const vorher = spiel.ids;
+      dazu.disabled = true; dazu.textContent = "Wird berechnet …";
+      spiel.ids = [...vorher, ...wahl()];
+      try { const neu = await hole(); if (!weg) bericht(neu); }
+      catch (err) { spiel.ids = vorher; dazu.disabled = false; dazu.textContent = "Das bin ich"; $("#dazu-meldung").textContent = err.message; }
+    };
+  }
+  return aus;
+}
+
 /* ---------- Video wieder öffnen ---------- */
 function brauchtVideo(ziel, spiel, danach) {
   const nurLink = spiel.link && !spiel.datei;
@@ -352,8 +473,9 @@ const TASTEN = [["1", "pass", true, "Pass angekommen"], ["2", "pass", false, "Fe
 function tabSzenen(ziel, spiel, zeige) {
   const q = quelle(spiel);
   if (!q) return void brauchtVideo(ziel, spiel, () => zeige("szenen"));
+  if (spiel.server) spiel = speicher.spiele().find((s) => s.id === spiel.id) ?? spiel;
   let letzte = null;
-  ziel.innerHTML = `<p class="hinweis klein" style="margin-bottom:24px">Die KI-Auswertung ist noch nicht angeschlossen. Bis dahin markierst du deine Aktionen selbst, und die Seite berechnet daraus Werte, Spielfeld und Highlight-Video.</p>
+  ziel.innerHTML = `<p class="hinweis klein" style="margin-bottom:24px">${spiel.server ? "Ergänze hier, was die KI noch nicht erkennt, zum Beispiel ob ein Pass angekommen ist." : "Auf dieser Seite markierst du deine Aktionen selbst. Daraus entstehen Werte, Spielfeld und Highlight-Video."}</p>
     <div class="bericht"><div><div class="video-buehne"><video id="v" ${q.cors} src="${sicher(q.url)}" controls playsinline></video></div>
       <div class="tasten">${TASTEN.map(([t, , , n], i) => `<button data-i="${i}">${n}<kbd>${t}</kbd></button>`).join("")}</div>
       <p class="klein leise">Drücke beim Abspielen die passende Zahl oder klicke auf die Aktion.</p></div>
@@ -406,7 +528,11 @@ function schnitte(aktionen, dauer) {
 }
 
 function tabHighlights(ziel, spiel, zeige) {
-  if (!spiel.aktionen.length) return void tabSpieler(ziel, spiel, zeige);
+  if (!spiel.aktionen.length) {
+    if (!spiel.server) return void tabSpieler(ziel, spiel, zeige);
+    ziel.innerHTML = '<div class="leer"><h2>Noch keine Szenen</h2><p>Sobald die Auswertung Ballaktionen findet, entsteht hier dein Highlight-Video.</p></div>';
+    return;
+  }
   const q = spiel.beispiel ? null : quelle(spiel);
   if (!spiel.beispiel && !q) return void brauchtVideo(ziel, spiel, () => zeige("highlights"));
   const beste = new Set(highlights(spiel.aktionen));
@@ -458,7 +584,7 @@ function tabHighlights(ziel, spiel, zeige) {
     if (await spiele(nr, async (i, n) => { status.textContent = `Szene ${i + 1} von ${n}`; })) status.textContent = "Alle Szenen abgespielt.";
   };
   exportKnopf.onclick = async () => {
-    if (!videos.has(spiel.id) && !spiel.link?.cors) { status.textContent = "Der Anbieter dieses Links erlaubt nur das Abspielen. Lade die Videodatei herunter und lege das Spiel damit neu an, um das Highlight-Video zu speichern."; return; }
+    if (!spiel.server && !videos.has(spiel.id) && !spiel.link?.cors) { status.textContent = "Der Anbieter dieses Links erlaubt nur das Abspielen. Lade die Videodatei herunter und lege das Spiel damit neu an, um das Highlight-Video zu speichern."; return; }
     if (!gewaehlt().length) { status.textContent = "Wähle mindestens eine Szene aus."; return; }
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { status.textContent = "Dein Browser kann keine Videos erstellen. Öffne die Seite in Chrome, Edge oder Firefox."; return; }
     const nr = ++lauf, leinwand = document.createElement("canvas"), stift = leinwand.getContext("2d");
@@ -492,5 +618,7 @@ function tabHighlights(ziel, spiel, zeige) {
   return () => { lauf++; video.pause(); q.frei(); };
 }
 
+server = await ki.serverDa();
+document.querySelectorAll("[data-ohne-server]").forEach((e) => { e.hidden = server; });
 window.addEventListener("hashchange", route);
 route();

@@ -9,6 +9,7 @@ export const TYPEN = {
   zweikampf: { name: "Zweikampf", mehr: "Zweikämpfe", ja: "gewonnen", nein: "verloren" },
   dribbling: { name: "Dribbling", mehr: "Dribblings", ja: "gelungen", nein: "Ballverlust" },
   abschluss: { name: "Abschluss", mehr: "Abschlüsse", ja: "aufs Tor", nein: "vorbei oder geblockt" },
+  kontakt:   { name: "Ballaktion", mehr: "Ballaktionen", ja: "", nein: "" },
   gewinn:    { name: "Ballgewinn", mehr: "Ballgewinne", ja: "", nein: "" },
 };
 
@@ -46,6 +47,7 @@ export function highlights(aktionen, anzahl = 10) {
     if (!a.ok) return 0;
     if (a.typ === "dribbling") return 60 + (a.x ?? 0) / 10;
     if (a.typ === "pass" && a.x2 > 70 && a.x2 - a.x > 12) return 50 + (a.x2 - a.x) / 4;
+    if (a.typ === "kontakt") return 45 + Math.min(4, (a.bis ?? a.t) - a.t); // lange am Ball zuerst
     if (a.typ === "gewinn") return 40;
     if (a.typ === "zweikampf") return 30;
     return 0;

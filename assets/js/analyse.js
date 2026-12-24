@@ -1,13 +1,42 @@
-// HIER WIRD DIE KI ANGESCHLOSSEN.
-//
-// Diese Funktion bekommt das Video (Datei oder Link) und den angeklickten Spieler und soll zurückgeben:
-// { aktionen: [...], wege: [[x, y], ...], lauf: { strecke, sprints, tempo }, orientierung }
-// Das Format der Aktionen steht in daten.js. Fehlende Werte zeigt die Website als "noch nicht verfügbar".
-//
-// Solange BEREIT auf false steht, markiert der Nutzer seine Szenen selbst.
+// Verbindung zum Auswertungsprogramm (Ordner "mac"). Es läuft auf deinem eigenen Rechner.
+// Auf der öffentlichen GitHub-Seite gibt es dieses Programm nicht, dort markiert man Szenen selbst.
 
-export const BEREIT = false;
+let da = null;
 
-export async function analysiere(/* dateiOderLink, { nummer, farbe, auswahl: { zeit, x, y } } */) {
-  throw new Error("Die KI-Auswertung ist noch nicht angeschlossen.");
+export async function serverDa() {
+  if (da === null) {
+    if (!["localhost", "127.0.0.1"].includes(location.hostname)) da = false;
+    else da = await fetch("api/status").then((a) => a.ok && a.json()).then((a) => Boolean(a?.bereit)).catch(() => false);
+  }
+  return da;
+}
+
+async function frage(weg, daten) {
+  let antwort;
+  try {
+    antwort = await fetch(`api/${weg}`, daten instanceof Blob ? { method: "POST", body: daten }
+      : daten ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(daten) } : undefined);
+  } catch { throw new Error("Das Halbraum-Programm antwortet nicht. Prüfe, ob das Terminal-Fenster noch offen ist."); }
+  const inhalt = await antwort.json().catch(() => ({}));
+  if (!antwort.ok) throw new Error(inhalt.meldung || "Das hat nicht geklappt. Versuche es noch einmal.");
+  return inhalt;
+}
+
+export const ladeLink = (link) => frage("link", { link });
+export const ladeDatei = (datei) => frage(`datei?name=${encodeURIComponent(datei.name)}`, datei);
+export const starte = (id) => frage("analyse", { id });
+export const stand = (id) => frage(`stand/${id}`);
+export const folge = (id, klicks, ids) => frage("folge", { id, klicks, ids });
+export const loesche = (id) => frage("loeschen", { id });
+
+// Fragt jede Sekunde nach, bis einer der Schritte erreicht ist. abbruch() beendet das Warten.
+export async function warte(id, schritte, melde, abbruch = () => false) {
+  while (!abbruch()) {
+    const s = await stand(id);
+    if (s.schritt === "fehler") throw new Error(s.meldung);
+    if (schritte.includes(s.schritt)) return s;
+    melde(s);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return null;
 }
