@@ -13,19 +13,26 @@ Prototyp einer Website zur Spielanalyse für Amateurfußballer. Der Name ist ein
 
 ## Was noch fehlt
 
-- **KI-Auswertung:** Anschluss in `assets/js/analyse.js`, Datenformat in `assets/js/daten.js`
+- **KI:** Pässe, Zweikämpfe, Heatmap und Mannschaftswerte automatisch erkennen (Datenformat in `assets/js/daten.js`)
 - **Videos über Plattform-Links laden:** Dafür ist ein Server nötig, denn der Browser darf fremde Seiten nicht auslesen. Vorher die Nutzungsbedingungen der Anbieter prüfen.
 - **Server und Datenbank:** Konten und Spiele liegen nur im Browser (`assets/js/speicher.js`)
 - **Sichere Anmeldung:** Im Prototyp genügt die E-Mail-Adresse, es gibt kein Passwort
 - **Rechtliches:** gelb markierte Stellen ausfüllen und prüfen lassen
 
-## Lokal starten
+## Auswertungsprogramm für den Mac
+
+Im Terminal einfügen:
 
 ```
-python3 -m http.server 8000
+curl -LsSf https://raw.githubusercontent.com/geilomatico800max/halbraum/main/mac/start.sh | bash
 ```
 
-Danach http://localhost:8000 öffnen.
+Das Programm lädt Videos über Freigabelinks von Google Drive, Dropbox, Nextcloud oder direkte Videolinks, verfolgt den angeklickten Spieler, findet Ballaktionen und schätzt Laufwerte. Alles bleibt auf dem Rechner im Ordner `Halbraum`.
+
+- `mac/auswertung.py`: Erkennung, Verfolgung und Kennzahlen
+- `mac/server.py`: lokaler Server, nur von diesem Rechner erreichbar
+- Die KI nutzt YOLO11 von Ultralytics (AGPL-3.0). Vor einem kommerziellen Start braucht es deren Lizenz oder ein anderes Modell.
+- Getestet mit einem Ausschnitt aus SoccerTrack v2 (Scott et al., CC BY 4.0).
 
 ## Schrift
 
