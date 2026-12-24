@@ -375,6 +375,7 @@ function tabKI(ziel, spiel, zeige) {
     ziel.innerHTML = `<div class="leer"><h2>Dein Spiel wird ausgewertet</h2><progress id="balken" max="1" value="0" aria-label="Fortschritt der Auswertung"></progress>
       <p id="rest" role="status">Die KI wird vorbereitet …</p><p class="klein leise">Du kannst diese Seite schließen. Das Terminal-Fenster muss offen und dein Mac wach bleiben.</p></div>`;
     try {
+      if ((await ki.stand(spiel.server)).schritt === "bereit") await ki.starte(spiel.server); // neue Programmversion wertet neu aus
       await ki.warte(spiel.server, ["fertig"], (s) => {
         if (weg || !$("#balken")) return;
         $("#balken").value = s.anteil || 0;
